@@ -88,7 +88,6 @@ function isMyAssignedTask(report){
   if(!assigned)return false;
   const myId=(currentUser.workerId||'').trim().toLowerCase();
   const me=(currentUser.name||'').trim().toLowerCase();
-  // Match exact Worker ID prefix (e.g. "101 — Sidda") or exact name
   if(myId && (assigned === myId || assigned.startsWith(myId + ' ') || assigned.startsWith(myId + '—') || assigned.startsWith(myId + '-'))) return true;
   return me && assigned === me;
 }
@@ -116,7 +115,6 @@ async function refreshReportsFromCloud(){
 
 async function uploadPhoto(dataUrl,prefix){if(!dataUrl)return null;const blob=await (await fetch(dataUrl)).blob();const ext='jpg';const path=`${prefix}/${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;const {error}=await supabaseClient.storage.from('complaint-images').upload(path,blob,{contentType:'image/jpeg',upsert:false});if(error)throw error;const {data}=supabaseClient.storage.from('complaint-images').getPublicUrl(path);return data.publicUrl}
 function showToast(message){const t=document.getElementById('toast');t.textContent=message;t.classList.add('show');clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>t.classList.remove('show'),2800)}
-
 function showLogin(role){
   const panel=document.getElementById('loginPanel');
   panel.hidden=false;
@@ -172,6 +170,7 @@ document.getElementById('loginForm').addEventListener('submit',function(e){
   localStorage.setItem('cc_user_v2',JSON.stringify(currentUser));
   enterApp();
 });
+
 async function enterApp(){
   if(!currentUser)return;
   points=currentUser.role==='citizen'?(Number(localStorage.getItem(getUserPointsKey()))||0):0;
@@ -267,8 +266,9 @@ function updateStats(){
   document.getElementById('progressText').textContent=points+' / '+next;
   document.getElementById('progressFill').style.width=pct+'%';
   document.getElementById('progressBottom').textContent=points>=2500?'You are an Earth Champion! 🌍':(next-points)+' points to next civic milestone 🏆';
-      }
-  function compressImage(file,max=850,quality=.58){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=reject;reader.onload=()=>{const img=new Image();img.onerror=reject;img.onload=()=>{let w=img.width,h=img.height;if(w>max||h>max){const ratio=Math.min(max/w,max/h);w=Math.round(w*ratio);h=Math.round(h*ratio)}const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);resolve(c.toDataURL('image/jpeg',quality))};img.src=reader.result};reader.readAsDataURL(file)})}
+}
+
+function compressImage(file,max=850,quality=.58){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=reject;reader.onload=()=>{const img=new Image();img.onerror=reject;img.onload=()=>{let w=img.width,h=img.height;if(w>max||h>max){const ratio=Math.min(max/w,max/h);w=Math.round(w*ratio);h=Math.round(h*ratio)}const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);resolve(c.toDataURL('image/jpeg',quality))};img.src=reader.result};reader.readAsDataURL(file)})}
 function previewPhoto(){const file=document.getElementById('issuePhoto').files[0];if(!file){selectedPhoto='';document.getElementById('photoPreview').innerHTML='';return}if(!file.type.startsWith('image/')){showToast('Choose an image file');return}compressImage(file).then(data=>{selectedPhoto=data;document.getElementById('photoPreview').innerHTML=`<div class="photo-preview-card"><img src="${data}" alt="Issue photo"><p>✓ Photo evidence attached</p></div>`}).catch(()=>showToast('Could not read this image'))}
 function getReportLocation(){if(!navigator.geolocation){showToast('GPS not supported by this browser');return}document.getElementById('locationStatus').textContent='Acquiring GPS coordinates...';navigator.geolocation.getCurrentPosition(pos=>{selectedLat=pos.coords.latitude;selectedLng=pos.coords.longitude;const val=`GPS: ${selectedLat.toFixed(5)}, ${selectedLng.toFixed(5)}`;document.getElementById('issueLocation').value=val;selectedLocationText=val;document.getElementById('locationSuggestions').innerHTML='';document.getElementById('locationStatus').textContent='✓ GPS coordinates captured';showToast('Location captured 📍')},()=>{document.getElementById('locationStatus').textContent='GPS unavailable. Enter street or landmark manually.';showToast('GPS permission unavailable')},{enableHighAccuracy:true,timeout:15000,maximumAge:0})}
 async function geocodePlace(query){try{const url='https://photon.komoot.io/api/?q='+encodeURIComponent(query)+'&limit=1&lang=en';const res=await fetch(url);if(!res.ok)return null;const json=await res.json();const f=json.features?.[0];if(!f)return null;return {lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],label:formatPlace(f.properties)}}catch(err){return null}}
@@ -303,7 +303,6 @@ document.getElementById('reportForm').addEventListener('submit',async e=>{
     showToast(refreshed?'Grievance registered! +20 civic points 🌱':'Report saved. Open Community to refresh.');
   }catch(err){console.error(err);showToast('Submission failed: '+(err.message||'Database error'))}
 });
-
 /* Community Feed & Clickable Status Counters */
 function filterCommunityFeed(status,btn){
   communityFilter=status;
@@ -402,14 +401,19 @@ function renderWorkerReports(){
 
     return `<article class="worker-report"><span class="badge ${cls}">${escapeHTML(status)}</span>${assignTag}<h3>📍 ${escapeHTML(r.location)}</h3><p><strong>${escapeHTML(r.type)}</strong></p><p>${escapeHTML(r.description)}</p>${r.photo?`<img class="report-photo" src="${r.photo}" alt="Complaint photo">`:''}<small>Reported by ${escapeHTML(r.reportedBy||'Citizen')} · ${escapeHTML(r.date||'')}</small>${actionArea}</article>`;
   }).join('');
- function updateWorkerStats(){
-  const myTasks=reports.filter(r=>isMyAssignedTask(r));
-  document.getElementById('pendingWorker').textContent=myTasks.filter(r=>!r.status||r.status==='Pending').length;
-  document.getElementById('progressWorker').textContent=myTasks.filter(r=>r.status==='In Progress').length;
-  document.getElementById('resolvedWorker').textContent=myTasks.filter(r=>r.status==='Resolved').length;
 }
 
-async function setReportStatus(id,status){
+function updateWorkerStats(){
+  const pendingEl=document.getElementById('pendingWorker');
+  const progressEl=document.getElementById('progressWorker');
+  const resolvedEl=document.getElementById('resolvedWorker');
+  if(!pendingEl||!progressEl||!resolvedEl)return;
+  const myTasks=reports.filter(r=>isMyAssignedTask(r));
+  pendingEl.textContent=myTasks.filter(r=>!r.status||r.status==='Pending').length;
+  progressEl.textContent=myTasks.filter(r=>r.status==='In Progress').length;
+  resolvedEl.textContent=myTasks.filter(r=>r.status==='Resolved').length;
+                                                   }
+    async function setReportStatus(id,status){
   const r=reports.find(x=>x.id===id);
   if(!r||!supabaseClient)return;
   if(!isMyAssignedTask(r)){showToast('Access denied: Assigned to '+(r.assignedWorker||'another worker'));return}
@@ -573,8 +577,8 @@ function renderAdminReports(){
       </div>`}
     </article>`;
   }).join('');
-            }
-                               }
+}
+
 async function assignWorkerToReport(id){
   if(!supabaseClient){showToast('Database not connected');return}
   const select=document.getElementById('assign-select-'+id);
@@ -591,4 +595,5 @@ function escapeHTML(str){return String(str??'').replace(/[&<>"']/g,ch=>({'&':'&a
 
 // Restore authenticated session on this browser.
 try{const saved=JSON.parse(localStorage.getItem('cc_user_v2')||'null');if(saved&&saved.role&&saved.name)currentUser=saved;else currentUser=null}catch(e){currentUser=null}
-if(currentUser)enterApp();    
+if(currentUser)enterApp();
+    
