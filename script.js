@@ -596,4 +596,89 @@ function escapeHTML(str){return String(str??'').replace(/[&<>"']/g,ch=>({'&':'&a
 // Restore authenticated session on this browser.
 try{const saved=JSON.parse(localStorage.getItem('cc_user_v2')||'null');if(saved&&saved.role&&saved.name)currentUser=saved;else currentUser=null}catch(e){currentUser=null}
 if(currentUser)enterApp();
+/* 1. Fix Assign Dropdown & Button Overflow on Mobile */
+.assign-box {
+  box-sizing: border-box;
+  width: 100%;
+  overflow: hidden;
+}
+
+.assign-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.assign-select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  text-overflow: ellipsis;
+}
+
+.btn-assign {
+  width: 100%;
+  justify-content: center;
+  padding: 11px 14px;
+  white-space: nowrap;
+}
+
+/* 2. Wrap Filter Tabs Cleanly Instead of Cutting Off */
+#adminFilters,
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-x: visible;
+}
+
+#adminFilters .filter-btn,
+.filter-row .filter-btn {
+  padding: 7px 11px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+/* 3. Compact Top Municipal Header on Small Phones */
+@media (max-width: 480px) {
+  .top-bar,
+  header {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .brand-text h1 {
+    font-size: 1.05rem;
+  }
+
+  #headerSubBrand {
+    font-size: 0.68rem;
+    line-height: 1.2;
+  }
+
+  .user-pill {
+    padding: 4px 8px;
+    max-width: 135px;
+  }
+
+  #userDisplay {
+    font-size: 0.78rem;
+  }
+
+  #roleDisplay {
+    font-size: 0.64rem;
+    line-height: 1.15;
+    word-break: break-word;
+  }
+
+  .logout-btn,
+  .signout-btn {
+    padding: 6px 9px;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+  }
+    
     
