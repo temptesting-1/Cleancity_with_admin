@@ -48,7 +48,7 @@ const helpTopics={
  admin:{eyebrow:'SUPERVISOR PROTOCOL',title:'🏛️ BBMP Head Supervisor Instructions',body:`<ol><li>Select <strong>BBMP Admin Portal</strong> and sign in with your name and official Supervisor ID (<code>BBMP-ADMIN-01</code>).</li><li>Use <strong>Manage Workers</strong> to register official field workers with unique Worker IDs.</li><li>Select an official worker from the dropdown on any unassigned complaint card and tap <strong>Assign ✓</strong>.</li></ol>`},
  points:{eyebrow:'CIVIC RECOGNITION',title:'🏆 Civic Points Policy',body:`<ul><li>Each verified sanitation report submitted awards 20 civic eco-points.</li><li>Submit accurate, non-duplicate reports with clear photographic evidence.</li></ul>`},
  contact:{eyebrow:'MUNICIPAL HELPDESK',title:'✉️ Contact & Administration',body:`<p><strong>BBMP Solid Waste Management Control Room</strong></p><div class="contact-details"><p><strong>Administration:</strong> CleanCity Civic Operations</p><p><strong>Helpline:</strong> 1533 (BBMP Control Room)</p></div>`},
-  feedback:{eyebrow:'PORTAL FEEDBACK',title:'💬 Feedback & Suggestions',body:`<p>Share suggestions to improve civic sanitation reporting.</p><form id="feedbackForm" class="feedback-form"><label for="feedbackName">Name (optional)</label><input id="feedbackName" placeholder="Your name"><label for="feedbackType">Category</label><select id="feedbackType"><option>Suggestion</option><option>Technical issue</option><option>General feedback</option></select><label for="feedbackMessage">Message</label><textarea id="feedbackMessage" rows="4" placeholder="Write your message here..." required></textarea><button class="primary full" type="submit">Submit Feedback</button></form>`}
+ feedback:{eyebrow:'PORTAL FEEDBACK',title:'💬 Feedback & Suggestions',body:`<p>Share suggestions to improve civic sanitation reporting.</p><form id="feedbackForm" class="feedback-form"><label for="feedbackName">Name (optional)</label><input id="feedbackName" placeholder="Your name"><label for="feedbackType">Category</label><select id="feedbackType"><option>Suggestion</option><option>Technical issue</option><option>General feedback</option></select><label for="feedbackMessage">Message</label><textarea id="feedbackMessage" rows="4" placeholder="Write your message here..." required></textarea><button class="primary full" type="submit">Submit Feedback</button></form>`}
 };
 
 function toggleHelpMenu(){const m=document.getElementById('helpMenu');m.hidden=!m.hidden}
@@ -115,6 +115,7 @@ async function refreshReportsFromCloud(){
 
 async function uploadPhoto(dataUrl,prefix){if(!dataUrl)return null;const blob=await (await fetch(dataUrl)).blob();const ext='jpg';const path=`${prefix}/${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;const {error}=await supabaseClient.storage.from('complaint-images').upload(path,blob,{contentType:'image/jpeg',upsert:false});if(error)throw error;const {data}=supabaseClient.storage.from('complaint-images').getPublicUrl(path);return data.publicUrl}
 function showToast(message){const t=document.getElementById('toast');t.textContent=message;t.classList.add('show');clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>t.classList.remove('show'),2800)}
+
 function showLogin(role){
   const panel=document.getElementById('loginPanel');
   panel.hidden=false;
@@ -249,7 +250,10 @@ function getMyReports(){
   return reports.filter(r=>{
     const repMobile=(r.reporterMobile||'').trim();
     const repName=(r.reportedBy||'').trim().toLowerCase();
-    return (myMobile && repMobile===myMobile) || (myName && repName===myName);
+    // If the report has a phone number saved, match strictly by mobile number
+    if(repMobile) return repMobile===myMobile;
+    // Only fall back to name for older reports saved before the phone column existed
+    return myName && repName===myName;
   });
 }
 
@@ -296,7 +300,7 @@ document.getElementById('reportForm').addEventListener('submit',async e=>{
     if((selectedLat===null||selectedLng===null)&&!/^GPS:/i.test(location)){
       const coords=await geocodePlace(location);
       if(coords){selectedLat=coords.lat;selectedLng=coords.lng}
-}
+    }
     const photoUrl=selectedPhoto?await uploadPhoto(selectedPhoto,'citizen-reports'):null;
     const payload={category:document.getElementById('issueType').value,location,description,citizen_name:currentUser.name,phone:currentUser.mobile,latitude:selectedLat,longitude:selectedLng,image_url:photoUrl,status:'Pending'};
     const {error}=await supabaseClient.from('complaints').insert(payload);
@@ -446,6 +450,7 @@ async function resolveReport(id){
     showToast('Task resolved with verification proof ✅');
   }catch(e){console.error(e);showToast('Resolve failed: '+(e.message||'Upload error'))}
 }
+
 /* BBMP Head Supervisor: Manage Official Workers & Assign via Dropdown */
 function toggleRosterManager(){
   const card=document.getElementById('rosterManagerCard');
@@ -498,7 +503,8 @@ function initializeAdminMap(){
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(adminMap);
   adminMapLayer=L.layerGroup().addTo(adminMap);
   refreshAdminMap();
-  }
+}
+
 function refreshAdminMap(){
   if(!adminMap||!adminMapLayer)return;
   adminMapLayer.clearLayers();
