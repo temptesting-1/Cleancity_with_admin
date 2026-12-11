@@ -45,10 +45,10 @@ const helpTopics={
  how:{eyebrow:'STANDARD OPERATING PROCEDURE',title:'📖 How CleanCity Works',body:`<ol><li><strong>Citizen Report:</strong> Citizens submit geotagged sanitation complaints with photographs.</li><li><strong>Supervisor Dispatch:</strong> The BBMP Head Supervisor reviews incoming complaints and assigns them to registered field workers.</li><li><strong>Field Resolution:</strong> The assigned worker updates status to <em>In Progress</em>, cleans the site, and uploads an after-cleaning photo to mark it <em>Resolved</em>.</li><li><strong>Public Verification:</strong> Citizens can filter reports by status in the Community Feed or inspect pins on the Ward GIS Map.</li></ol>`},
  citizen:{eyebrow:'CITIZEN GUIDELINES',title:'🧑 Citizen Instructions',body:`<ol><li>Select <strong>Citizen Portal</strong> and sign in with your name and 10-digit mobile number.</li><li>Open <strong>Report</strong>, choose the issue category, and capture GPS coordinates or select a street/landmark.</li><li>Attach a clear photo and submit your report to earn 20 civic eco-points.</li><li>Track progress in the <strong>Community</strong> tab by tapping Pending, Under Progress, or Resolved.</li></ol>`},
  worker:{eyebrow:'FIELD STAFF PROTOCOL',title:'👷 BBMP Worker Instructions',body:`<ol><li>Select <strong>BBMP Worker Portal</strong> and enter your registered Full Name and official Worker ID (e.g., <code>101</code>).</li><li>Only tasks officially assigned to you by the BBMP Head Supervisor can be updated.</li><li>Tap <strong>Start work</strong> when arriving at the site, complete cleaning, upload an after-photo, and tap <strong>Mark resolved</strong>.</li></ol>`},
- admin:{eyebrow:'SUPERVISOR PROTOCOL',title:'🏛️ BBMP Head Supervisor Instructions',body:`<ol><li>Select <strong>BBMP Admin Portal</strong> and sign in with your name and official Supervisor ID (<code>BBMP-ADMIN-01</code>).</li><li>Use <strong>Manage Workers</strong> to register official field workers with unique Worker IDs.</li><li>Select an official worker from the dropdown on any complaint card and tap <strong>Assign ✓</strong>.</li></ol>`},
+ admin:{eyebrow:'SUPERVISOR PROTOCOL',title:'🏛️ BBMP Head Supervisor Instructions',body:`<ol><li>Select <strong>BBMP Admin Portal</strong> and sign in with your name and official Supervisor ID (<code>BBMP-ADMIN-01</code>).</li><li>Use <strong>Manage Workers</strong> to register official field workers with unique Worker IDs.</li><li>Select an official worker from the dropdown on any unassigned complaint card and tap <strong>Assign ✓</strong>.</li></ol>`},
  points:{eyebrow:'CIVIC RECOGNITION',title:'🏆 Civic Points Policy',body:`<ul><li>Each verified sanitation report submitted awards 20 civic eco-points.</li><li>Submit accurate, non-duplicate reports with clear photographic evidence.</li></ul>`},
  contact:{eyebrow:'MUNICIPAL HELPDESK',title:'✉️ Contact & Administration',body:`<p><strong>BBMP Solid Waste Management Control Room</strong></p><div class="contact-details"><p><strong>Administration:</strong> CleanCity Civic Operations</p><p><strong>Helpline:</strong> 1533 (BBMP Control Room)</p></div>`},
- feedback:{eyebrow:'PORTAL FEEDBACK',title:'💬 Feedback & Suggestions',body:`<p>Share suggestions to improve civic sanitation reporting.</p><form id="feedbackForm" class="feedback-form"><label for="feedbackName">Name (optional)</label><input id="feedbackName" placeholder="Your name"><label for="feedbackType">Category</label><select id="feedbackType"><option>Suggestion</option><option>Technical issue</option><option>General feedback</option></select><label for="feedbackMessage">Message</label><textarea id="feedbackMessage" rows="4" placeholder="Write your message here..." required></textarea><button class="primary full" type="submit">Submit Feedback</button></form>`}
+  feedback:{eyebrow:'PORTAL FEEDBACK',title:'💬 Feedback & Suggestions',body:`<p>Share suggestions to improve civic sanitation reporting.</p><form id="feedbackForm" class="feedback-form"><label for="feedbackName">Name (optional)</label><input id="feedbackName" placeholder="Your name"><label for="feedbackType">Category</label><select id="feedbackType"><option>Suggestion</option><option>Technical issue</option><option>General feedback</option></select><label for="feedbackMessage">Message</label><textarea id="feedbackMessage" rows="4" placeholder="Write your message here..." required></textarea><button class="primary full" type="submit">Submit Feedback</button></form>`}
 };
 
 function toggleHelpMenu(){const m=document.getElementById('helpMenu');m.hidden=!m.hidden}
@@ -94,7 +94,7 @@ function isMyAssignedTask(report){
 
 async function refreshReportsFromCloud(){
   if(!supabaseClient){showToast('Database not connected. Check supabase-config.js');return false}
-  const columns='id,created_at,citizen_name,category,description,location,area,latitude,longitude,image_url,status,assigned_worker,worker_name,after_photo_url,resolution_note,resolved_at';
+  const columns='id,created_at,citizen_name,phone,category,description,location,area,latitude,longitude,image_url,status,assigned_worker,worker_name,after_photo_url,resolution_note,resolved_at';
   const {data,error}=await supabaseClient.from('complaints').select(columns).order('created_at',{ascending:false});
   if(error){console.error(error);showToast('Could not load reports: '+error.message);return false}
   reports=(data||[]).map(fromDatabase);
@@ -173,7 +173,7 @@ document.getElementById('loginForm').addEventListener('submit',function(e){
 
 async function enterApp(){
   if(!currentUser)return;
-  points=currentUser.role==='citizen'?(Number(localStorage.getItem(getUserPointsKey()))||0):0;
+  points=0;
   document.getElementById('loginPage').hidden=true;
   document.getElementById('mainApp').hidden=false;
   document.getElementById('userDisplay').textContent=currentUser.name;
@@ -237,18 +237,27 @@ function navigate(page){
   if(nav)nav.classList.add('selected');
   if(page==='map')setTimeout(()=>{initializeMap();map.invalidateSize();refreshMarkers()},250);
   if(page==='community')refreshReportsFromCloud();
-  if(page==='home')renderHomeRecent();
+  if(page==='home'){renderHomeRecent();updateStats();}
   if(page==='rewards'){updateStats();renderBadges();}
   window.scrollTo({top:0,behavior:'smooth'});
 }
 
-function getMyReports(){if(!currentUser||currentUser.role!=='citizen')return [];return reports.filter(r=>(r.reportedBy||'').trim().toLowerCase()===currentUser.name.trim().toLowerCase())}
+function getMyReports(){
+  if(!currentUser||currentUser.role!=='citizen')return [];
+  const myMobile=(currentUser.mobile||'').trim();
+  const myName=(currentUser.name||'').trim().toLowerCase();
+  return reports.filter(r=>{
+    const repMobile=(r.reporterMobile||'').trim();
+    const repName=(r.reportedBy||'').trim().toLowerCase();
+    return (myMobile && repMobile===myMobile) || (myName && repName===myName);
+  });
+}
 
 function updateStats(){
   if(!currentUser||currentUser.role!=='citizen'){points=0;return}
   const myReports=getMyReports();
-  const savedPoints=Number(localStorage.getItem(getUserPointsKey()))||0;
-  points=savedPoints;
+  points=myReports.length*20;
+  saveData();
   const resolved=reports.filter(r=>r.status==='Resolved').length;
   document.getElementById('points').textContent=points;
   document.getElementById('rewardPoints').textContent=points;
@@ -287,13 +296,11 @@ document.getElementById('reportForm').addEventListener('submit',async e=>{
     if((selectedLat===null||selectedLng===null)&&!/^GPS:/i.test(location)){
       const coords=await geocodePlace(location);
       if(coords){selectedLat=coords.lat;selectedLng=coords.lng}
-    }
+}
     const photoUrl=selectedPhoto?await uploadPhoto(selectedPhoto,'citizen-reports'):null;
     const payload={category:document.getElementById('issueType').value,location,description,citizen_name:currentUser.name,phone:currentUser.mobile,latitude:selectedLat,longitude:selectedLng,image_url:photoUrl,status:'Pending'};
     const {error}=await supabaseClient.from('complaints').insert(payload);
     if(error)throw error;
-    points+=20;
-    saveData();
     e.target.reset();
     selectedPhoto='';selectedLat=null;selectedLng=null;selectedLocationText='';
     document.getElementById('photoPreview').innerHTML='';
@@ -303,6 +310,7 @@ document.getElementById('reportForm').addEventListener('submit',async e=>{
     showToast(refreshed?'Grievance registered! +20 civic points 🌱':'Report saved. Open Community to refresh.');
   }catch(err){console.error(err);showToast('Submission failed: '+(err.message||'Database error'))}
 });
+
 /* Community Feed & Clickable Status Counters */
 function filterCommunityFeed(status,btn){
   communityFilter=status;
@@ -404,16 +412,13 @@ function renderWorkerReports(){
 }
 
 function updateWorkerStats(){
-  const pendingEl=document.getElementById('pendingWorker');
-  const progressEl=document.getElementById('progressWorker');
-  const resolvedEl=document.getElementById('resolvedWorker');
-  if(!pendingEl||!progressEl||!resolvedEl)return;
   const myTasks=reports.filter(r=>isMyAssignedTask(r));
-  pendingEl.textContent=myTasks.filter(r=>!r.status||r.status==='Pending').length;
-  progressEl.textContent=myTasks.filter(r=>r.status==='In Progress').length;
-  resolvedEl.textContent=myTasks.filter(r=>r.status==='Resolved').length;
-                                                   }
-    async function setReportStatus(id,status){
+  document.getElementById('pendingWorker').textContent=myTasks.filter(r=>!r.status||r.status==='Pending').length;
+  document.getElementById('progressWorker').textContent=myTasks.filter(r=>r.status==='In Progress').length;
+  document.getElementById('resolvedWorker').textContent=myTasks.filter(r=>r.status==='Resolved').length;
+}
+
+async function setReportStatus(id,status){
   const r=reports.find(x=>x.id===id);
   if(!r||!supabaseClient)return;
   if(!isMyAssignedTask(r)){showToast('Access denied: Assigned to '+(r.assignedWorker||'another worker'));return}
@@ -441,7 +446,6 @@ async function resolveReport(id){
     showToast('Task resolved with verification proof ✅');
   }catch(e){console.error(e);showToast('Resolve failed: '+(e.message||'Upload error'))}
 }
-
 /* BBMP Head Supervisor: Manage Official Workers & Assign via Dropdown */
 function toggleRosterManager(){
   const card=document.getElementById('rosterManagerCard');
@@ -494,8 +498,7 @@ function initializeAdminMap(){
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(adminMap);
   adminMapLayer=L.layerGroup().addTo(adminMap);
   refreshAdminMap();
-}
-
+  }
 function refreshAdminMap(){
   if(!adminMap||!adminMapLayer)return;
   adminMapLayer.clearLayers();
@@ -553,18 +556,16 @@ function renderAdminReports(){
     const assignTag=r.assignedWorker?`<span class="assigned-pill">👷 Assigned: ${escapeHTML(r.assignedWorker)}</span>`:`<span class="unassigned-pill">⚠️ Unassigned</span>`;
     const optionsHtml=roster.map(w=>{
       const label=formatWorkerLabel(w);
-      const isSelected=r.assignedWorker && (r.assignedWorker===label || r.assignedWorker.startsWith(w.id+' ') || r.assignedWorker.toLowerCase()===w.name.toLowerCase());
-      return `<option value="${escapeHTML(label)}" ${isSelected?'selected':''}>${escapeHTML(label)}</option>`;
+      return `<option value="${escapeHTML(label)}">${escapeHTML(label)}</option>`;
     }).join('');
 
-    return `<article class="worker-report">
-      <span class="badge ${cls}">${escapeHTML(status)}</span>${assignTag}
-      <h3>📍 ${escapeHTML(r.location)}</h3>
-      <p><strong>${escapeHTML(r.type)}</strong></p>
-      <p>${escapeHTML(r.description)}</p>
-      ${r.photo?`<img class="report-photo" src="${r.photo}" alt="Complaint photo">`:''}
-      <small>Reported by ${escapeHTML(r.reportedBy||'Citizen')} ${r.reporterMobile?'('+escapeHTML(r.reporterMobile)+')':''} · ${escapeHTML(r.date||'')}</small>
-      ${status==='Resolved'?`<div class="resolved-proof"><strong>✓ Resolved${r.workerName?' by '+escapeHTML(r.workerName):''}</strong>${r.resolutionNote?`<p>${escapeHTML(r.resolutionNote)}</p>`:''}${r.afterPhoto?`<img class="after-photo" src="${r.afterPhoto}" alt="Completion proof">`:''}</div>`:`
+    let dispatchBlock='';
+    if(status==='Resolved'){
+      dispatchBlock=`<div class="resolved-proof"><strong>✓ Resolved${r.workerName?' by '+escapeHTML(r.workerName):''}</strong>${r.resolutionNote?`<p>${escapeHTML(r.resolutionNote)}</p>`:''}${r.afterPhoto?`<img class="after-photo" src="${r.afterPhoto}" alt="Completion proof">`:''}</div>`;
+    }else if(r.assignedWorker){
+      dispatchBlock=`<div class="resolved-proof" style="background:#edf7f1;color:#1d633b"><strong>🔒 Dispatched to ${escapeHTML(r.assignedWorker)}</strong><p>Task is locked to this worker until field resolution is completed.</p></div>`;
+    }else{
+      dispatchBlock=`
       <div class="assign-box">
         <label for="assign-select-${r.id}">Dispatch Official BBMP Worker</label>
         <div class="assign-row">
@@ -574,13 +575,25 @@ function renderAdminReports(){
           </select>
           <button type="button" class="btn-assign" onclick="assignWorkerToReport(${r.id})">Assign ✓</button>
         </div>
-      </div>`}
+      </div>`;
+    }
+
+    return `<article class="worker-report">
+      <span class="badge ${cls}">${escapeHTML(status)}</span>${assignTag}
+      <h3>📍 ${escapeHTML(r.location)}</h3>
+      <p><strong>${escapeHTML(r.type)}</strong></p>
+      <p>${escapeHTML(r.description)}</p>
+      ${r.photo?`<img class="report-photo" src="${r.photo}" alt="Complaint photo">`:''}
+      <small>Reported by ${escapeHTML(r.reportedBy||'Citizen')} ${r.reporterMobile?'('+escapeHTML(r.reporterMobile)+')':''} · ${escapeHTML(r.date||'')}</small>
+      ${dispatchBlock}
     </article>`;
   }).join('');
 }
 
 async function assignWorkerToReport(id){
   if(!supabaseClient){showToast('Database not connected');return}
+  const r=reports.find(x=>x.id===id);
+  if(r&&r.assignedWorker){showToast('Already dispatched to '+r.assignedWorker);return}
   const select=document.getElementById('assign-select-'+id);
   const workerLabel=(select?.value||'').trim();
   if(!workerLabel){showToast('Select a registered BBMP worker from the list');return}
@@ -596,89 +609,3 @@ function escapeHTML(str){return String(str??'').replace(/[&<>"']/g,ch=>({'&':'&a
 // Restore authenticated session on this browser.
 try{const saved=JSON.parse(localStorage.getItem('cc_user_v2')||'null');if(saved&&saved.role&&saved.name)currentUser=saved;else currentUser=null}catch(e){currentUser=null}
 if(currentUser)enterApp();
-/* 1. Fix Assign Dropdown & Button Overflow on Mobile */
-.assign-box {
-  box-sizing: border-box;
-  width: 100%;
-  overflow: hidden;
-}
-
-.assign-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
-
-.assign-select {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-  text-overflow: ellipsis;
-}
-
-.btn-assign {
-  width: 100%;
-  justify-content: center;
-  padding: 11px 14px;
-  white-space: nowrap;
-}
-
-/* 2. Wrap Filter Tabs Cleanly Instead of Cutting Off */
-#adminFilters,
-.filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  overflow-x: visible;
-}
-
-#adminFilters .filter-btn,
-.filter-row .filter-btn {
-  padding: 7px 11px;
-  font-size: 0.78rem;
-  white-space: nowrap;
-}
-
-/* 3. Compact Top Municipal Header on Small Phones */
-@media (max-width: 480px) {
-  .top-bar,
-  header {
-    padding: 8px 10px;
-    gap: 6px;
-  }
-
-  .brand-text h1 {
-    font-size: 1.05rem;
-  }
-
-  #headerSubBrand {
-    font-size: 0.68rem;
-    line-height: 1.2;
-  }
-
-  .user-pill {
-    padding: 4px 8px;
-    max-width: 135px;
-  }
-
-  #userDisplay {
-    font-size: 0.78rem;
-  }
-
-  #roleDisplay {
-    font-size: 0.64rem;
-    line-height: 1.15;
-    word-break: break-word;
-  }
-
-  .logout-btn,
-  .signout-btn {
-    padding: 6px 9px;
-    font-size: 0.75rem;
-    white-space: nowrap;
-  }
-  }
-    
-    
